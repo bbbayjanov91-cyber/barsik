@@ -1,4 +1,4 @@
-const V = 'barsik-cf8c180f00', FILES = ["./", "fonts/nunito-cyrillic-600-normal.woff2", "fonts/nunito-cyrillic-800-normal.woff2", "fonts/nunito-cyrillic-900-normal.woff2", "fonts/nunito-latin-600-normal.woff2", "fonts/nunito-latin-800-normal.woff2", "fonts/nunito-latin-900-normal.woff2", "icon-180.png", "icon-192.png", "icon-512.png", "manifest.webmanifest", "maskable-512.png"];
+const V = 'barsik-13029e649b', FILES = ["./", "fonts/nunito-cyrillic-600-normal.woff2", "fonts/nunito-cyrillic-800-normal.woff2", "fonts/nunito-cyrillic-900-normal.woff2", "fonts/nunito-latin-600-normal.woff2", "fonts/nunito-latin-800-normal.woff2", "fonts/nunito-latin-900-normal.woff2", "icon-180.png", "icon-192.png", "icon-512.png", "manifest.webmanifest", "maskable-512.png"];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('barsik-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
