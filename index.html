@@ -565,29 +565,43 @@ const split = s => 'Segmenter' in Intl ? [...new Intl.Segmenter('ru').segment(s)
 
 /* ---------- звук ---------- */
 let ac;
+// iPhone: играть и при выключенном звонке; после сворачивания создавать звук заново
+const wake = () => {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback' } catch {}
+  try { ac ??= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume().catch(() => {}) } catch {}
+};
+addEventListener('click', wake, true);
+document.addEventListener('visibilitychange', () => { if (document.hidden && ac) { ac.close().catch(() => {}); ac = null } });
 const tone = (m, at = 0, len = .3, type = 'triangle', vol = .25) => {
   const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + at;
   o.type = type; o.frequency.value = 440 * 2 ** ((m - 69) / 12);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + len);
   o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len);
 };
-const play = (notes, gap = .5, len = .45) => { try { ac ??= new (window.AudioContext || webkitAudioContext)(); ac.resume(); notes.forEach((n, i) => tone(n, i * gap + .03, len)) } catch {} };
-let tts = null, ruVoice = null;
+const play = (notes, gap = .5, len = .45) => { try { wake(); notes.forEach((n, i) => tone(n, i * gap + .03, len)) } catch {} };
+let tts = null, ruVoice = null, utter = null;
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const iosVoice = () => ios && 'speechSynthesis' in window; // список голосов на iPhone бывает пустым, но речь работает
 const findVoice = () => { try { ruVoice = speechSynthesis.getVoices().find(v => /^ru/i.test(v.lang)) || null } catch {} };
 findVoice(); try { speechSynthesis.addEventListener('voiceschanged', () => { findVoice(); voiceBtn() }) } catch {}
 const phone = window.BarsikPhone; let phoneVoice = false; // Android-ilova ichidagi ovoz
 window.phoneVoiceReady = () => { phoneVoice = true; voiceBtn(); if (S.v === 'parent') draw() };
 window.phoneVoiceDone = () => $('#say')?.classList.remove('on');
-const canSay = () => !!(phoneVoice || ruVoice || tts);
+const canSay = () => !!(phoneVoice || ruVoice || tts || iosVoice());
 const voiceBtn = () => { const b = $('#say'); if (b) b.hidden = !canSay() };
 window.claude?.use?.('tts').then(t => { tts = t; voiceBtn(); if (S.v === 'parent') draw() }).catch(() => {});
-const hush = () => { if (phoneVoice) { phone.stop(); phoneVoiceDone() } try { speechSynthesis.cancel() } catch {} try { tts?.stop() } catch {} };
+const hush = () => { utter = null; if (phoneVoice) { phone.stop(); phoneVoiceDone() } try { if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel() } catch {} try { tts?.stop() } catch {} };
 const speak = text => {
-  hush(); const b = $('#say'), off = () => b?.classList.remove('on');
+  let busy = false; try { busy = speechSynthesis.speaking || speechSynthesis.pending } catch {}
+  hush(); findVoice(); const b = $('#say'), off = () => b?.classList.remove('on');
   if (!canSay()) return;
   b?.classList.add('on');
   if (phoneVoice) phone.speak(text);
-  else if (ruVoice) { const u = new SpeechSynthesisUtterance(text); u.voice = ruVoice; u.lang = 'ru-RU'; u.rate = .85; u.onend = u.onerror = off; speechSynthesis.speak(u) }
+  else if (ruVoice || (!tts && iosVoice())) {
+    const u = utter = new SpeechSynthesisUtterance(text); if (ruVoice) u.voice = ruVoice; u.lang = 'ru-RU'; u.rate = .85; u.onend = u.onerror = off;
+    const run = () => { if (utter === u) { speechSynthesis.resume(); speechSynthesis.speak(u) } };
+    busy ? setTimeout(run, 120) : run(); // сразу после cancel() Safari теряет новую фразу
+  }
   else tts.speak(text, { rate: .85 }).then(off, e => { off(); if (e?.code === 'not_granted') { tts = null; voiceBtn() } });
 };
 const sayQ = q => speak(q.q.replace(/−/g, 'минус').replace(/\+/g, 'плюс').replace(/_/g, ' ... '));
@@ -702,6 +716,7 @@ ${f ? '' : stars(S.st)}<p>${f ? (S.rec ? 'Это новый рекорд!' : 'Р
 <div class="two"><div><b>${all[1]}</b>решено заданий</div><div><b>${all[1] ? Math.round(all[0] / all[1] * 100) + '%' : '—'}</b>верно с первого раза</div></div>
 ${rows.length ? `<h2>Где нужна помощь</h2><p>Сверху предметы, в которых больше ошибок.</p>${rows.map(r => `<div class="stat"><span>${r[0]}</span><b>${r[3]}%</b><div class="bar"><b style="width:${r[3]}%"></b></div></div>`).join('')}` : '<p>Здесь появятся результаты по каждому предмету, когда ребёнок пройдёт первую тему.</p>'}
 <h2 style="margin-top:26px">Настройки</h2>${canSay() ? `<button class="sw2" data-do="auto" aria-pressed="${D.auto}"><span>Читать каждый вопрос вслух</span><b>${D.auto ? 'Включено' : 'Выключено'}</b></button>` : ''}
+<button class="sw2" data-do="sound"><span>Проверить звук</span><b>Послушать</b></button><p style="margin:0 0 12px">Не слышно? Прибавьте громкость кнопкой сбоку и выключите беззвучный режим.</p>
 <button class="sw2" data-do="reset"><span>${S.sure ? 'Точно стереть все звёзды и результаты?' : 'Начать всё сначала'}</span><b>${S.sure ? 'Да, стереть' : 'Стереть'}</b></button>
 <p style="margin-top:16px">Результаты хранятся только на этом телефоне. Хватит 10–15 минут занятий в день.</p></div>`;
   },
@@ -712,6 +727,7 @@ const go = to => { hush(); S = V[to] ? { v: to } : { v: 'subj', id: to }; draw()
 window.phoneBack = () => { if (S.v === 'home') return false; go(S.v === 'play' || S.v === 'end' ? S.back : 'home'); return true };
 
 const ACT = {
+  sound: () => { speak('Привет! Я Барсик. Давай учиться!'); wake(); try { [72, 76, 79, 84].forEach((n, i) => tone(n, canSay() ? 3 + i * .16 : i * .16, .35)) } catch {} },
   test: bigTest, fast, next, miss: () => D.miss.length ? fixMiss() : go('home'), say: () => sayQ(S.qs[S.i]),
   notes: () => { hush(); play(S.qs[S.i].n.split(',').map(Number)) },
   auto() { D.auto = !D.auto; save(); draw() },
@@ -760,7 +776,12 @@ if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window
   if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
     open('Чтобы Барсик был на экране: нажмите «Поделиться», затем «На экран „Домой“».');
   document.getElementById('app').addEventListener('click', () => hint.hidden = true);
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    // новая версия: обновиться сразу, если ребёнок ещё на главной
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && document.querySelector('.hero')) location.reload() });
+  }
   navigator.storage?.persist?.();
 }
 </script></body></html>
